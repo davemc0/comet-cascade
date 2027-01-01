@@ -28,12 +28,10 @@ canvas{display:block;border-radius:18px;background:radial-gradient(120% 80% at 5
 button{font:800 20px "Baloo 2",sans-serif;padding:10px 28px;min-height:48px;border:0;border-radius:999px;background:var(--mint);color:#120b2e;cursor:pointer}
 button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 #hint{font-size:14px;opacity:.7;padding:6px 0 10px}
-#ff{position:absolute;right:12px;bottom:12px;font-size:14px;padding:4px 14px;min-height:36px;display:none}
 </style></head><body>
 <main>
 <header><h1>Comet Cascade</h1><div class="stat">Level<b id="lv">1</b></div><div class="stat">Best<b id="best">0</b></div></header>
 <div id="wrap"><canvas id="c"></canvas>
-<button id="ff">Fast ▸▸</button>
 <div id="over"><h2>Game over</h2><div id="ovtxt"></div><button id="again">Play again</button></div></div>
 <div id="hint">Drag anywhere to aim, let go to launch</div>
 </main>
@@ -95,7 +93,7 @@ function step(dt){
   if(st.toFire===0&&st.flying.length===0)endTurn();
 }
 function endTurn(){
-  st.balls+=st.gained;st.launchX=st.nextX??st.launchX;st.nextX=null;st.level++;$('lv').textContent=st.level;$('ff').style.display='none';st.speed=1;
+  st.balls+=st.gained;st.launchX=st.nextX??st.launchX;st.nextX=null;st.level++;$('lv').textContent=st.level;st.speed=1;
   addRow();st.gems=st.gems.filter(g=>g.r<ROWS);
   if(st.blocks.some(b=>b.r>=ROWS)){st.phase='over';const sc=st.level-1;if(sc>best){best=sc;try{localStorage.setItem('cc-best',best)}catch(e){}$('best').textContent=best}
     $('ovtxt').textContent='You reached level '+sc+'. Best: '+best;$('over').style.display='flex'}else st.phase='aim';
@@ -105,11 +103,10 @@ function dirFrom(e){const r=cv.getBoundingClientRect(),px=(e.clientX-r.left)/S,p
 let down=false;
 cv.addEventListener('pointerdown',e=>{if(st.phase!=='aim')return;down=true;st.aim=dirFrom(e)});
 addEventListener('pointermove',e=>{if(down)st.aim=dirFrom(e)});
-addEventListener('pointerup',()=>{if(!down)return;down=false;if(st.phase==='aim'&&st.aim){st.dir=st.aim;st.aim=null;st.toFire=st.balls;st.fireT=0;st.gained=0;st.phase='run';setTimeout(()=>{if(st.phase==='run')$('ff').style.display='block'},3000)}});
-$('ff').onclick=()=>{st.speed=st.speed>=3?1:3};
+addEventListener('pointerup',()=>{if(!down)return;down=false;if(st.phase==='aim'&&st.aim){st.dir=st.aim;st.aim=null;st.toFire=st.balls;st.fireT=0;st.gained=0;st.phase='run';st.runT=0;st.speed=1}});
 $('again').onclick=reset;
 let last=performance.now();
-function loop(t){const dt=Math.min(.033,(t-last)/1000)*st.speed;last=t;let d=dt;while(d>0){const s=Math.min(d,.016);step(s);d-=s}draw();requestAnimationFrame(loop)}
+function loop(t){const real=Math.min(.033,(t-last)/1000);if(st.phase==='run'){st.runT+=real;st.speed=Math.min(32,2**Math.floor(st.runT/4))}const dt=real*st.speed;last=t;let d=dt;while(d>0){const s=Math.min(d,.016);step(s);d-=s}draw();requestAnimationFrame(loop)}
 new ResizeObserver(size).observe($('wrap'));size();reset();requestAnimationFrame(loop);
 }
 </script>
