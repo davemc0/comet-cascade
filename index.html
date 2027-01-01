@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Comets">
+<meta name="theme-color" content="#120b2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Comet Cascade</title>
+<meta name="claude:search" content="Comet Cascade is a one-thumb arcade game for phones. Drag to aim, release to launch a stream of glowing comets that bounce up into numbered blocks colored on a plasma scale by their count, and each turn the blocks drop a row. A ball-bounce brick breaker in a night-sky look with a best score saved on the device.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#120b2e;--ink:#f4f0ff;--mint:#5ef2c2;--sun:#ffcf4a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 "Baloo 2",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+main{height:100%;display:flex;flex-direction:column;align-items:center;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom)}
+header{width:100%;max-width:520px;display:flex;justify-content:space-between;align-items:center;padding:10px 6px 6px}
+h1{margin:0;font-size:24px;font-weight:800;line-height:1.05;color:var(--sun)}
+.stat{text-align:right;font-size:14px;line-height:1.1;opacity:.85}.stat b{display:block;font-size:26px;opacity:1;color:var(--ink)}
+#wrap{flex:1;width:100%;max-width:520px;position:relative;display:flex;justify-content:center;align-items:center}
+canvas{display:block;border-radius:18px;background:radial-gradient(120% 80% at 50% 110%,#3a1f7a 0%,#1d1147 45%,#0c0722 100%);box-shadow:0 0 0 2px #2d1e66,0 18px 40px #0008}
+#over{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;background:#0c0722cc;border-radius:18px}
+#over h2{margin:0;font-size:40px;color:var(--sun);line-height:1.05}
+button{font:800 20px "Baloo 2",sans-serif;padding:10px 28px;min-height:48px;border:0;border-radius:999px;background:var(--mint);color:#120b2e;cursor:pointer}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+#hint{font-size:14px;opacity:.7;padding:6px 0 10px}
+#ff{position:absolute;right:12px;bottom:12px;font-size:14px;padding:4px 14px;min-height:36px;display:none}
+</style></head><body>
+<main>
+<header><h1>Comet Cascade</h1><div class="stat">Level<b id="lv">1</b></div><div class="stat">Best<b id="best">0</b></div></header>
+<div id="wrap"><canvas id="c"></canvas>
+<button id="ff">Fast ▸▸</button>
+<div id="over"><h2>Game over</h2><div id="ovtxt"></div><button id="again">Play again</button></div></div>
+<div id="hint">Drag anywhere to aim, let go to launch</div>
+</main>
+<script>
+{
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const COLS=7,ROWS=10,R=0.13;           // grid units: 1 cell = 1
+let W,H,S,dpr;
+const st={level:1,balls:1,launchX:COLS/2,blocks:[],gems:[],flying:[],toFire:0,fireT:0,nextX:null,aim:null,phase:'aim',speed:1};
+let best=0;try{best=+localStorage.getItem('cc-best')||0}catch(e){}
+const $=i=>document.getElementById(i);$('best').textContent=best;
+function size(){const w=$('wrap'),aw=w.clientWidth,ah=w.clientHeight;S=Math.floor(Math.min(aw/COLS,ah/(ROWS+1.2)));W=S*COLS;H=S*(ROWS+1.2);dpr=devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px'}
+const floorY=()=>ROWS+0.9;
+function addRow(){
+  st.blocks.forEach(b=>b.r++);st.gems.forEach(g=>g.r++);
+  const n=st.level,free=[...Array(COLS).keys()].sort(()=>Math.random()-.5);
+  const count=1+Math.floor(Math.random()*Math.min(5,1+n/3));
+  free.slice(0,count).forEach(c=>st.blocks.push({c,r:1,hp:Math.random()<.25?n*2:n,max:n*2}));
+  st.gems.push({c:free[count],r:1});
+  st.gems=st.gems.filter(g=>g.c!==undefined);
+}
+function reset(){Object.assign(st,{level:1,balls:1,launchX:COLS/2,blocks:[],gems:[],flying:[],toFire:0,nextX:null,aim:null,phase:'aim'});addRow();$('over').style.display='none';$('lv').textContent=1}
+const PL=[[13,8,135],[70,3,159],[114,1,168],[156,23,158],[189,55,134],[216,87,107],[237,121,83],[251,159,58],[253,202,38],[240,249,33]];
+const tOf=b=>.12+.88*b.hp/(b.hp+Math.max(4,st.level));
+function plasma(t){const f=t*(PL.length-1),i=Math.min(PL.length-2,Math.floor(f)),u=f-i,a=PL[i],c=PL[i+1];return`rgb(${a.map((v,k)=>(v+(c[k]-v)*u).toFixed(1)).join(',')})`}
+function draw(){
+  x.setTransform(dpr*S,0,0,dpr*S,0,0);x.clearRect(0,0,COLS,ROWS+1.2);
+  // stars
+  x.fillStyle='#ffffff22';for(let i=0;i<30;i++){x.fillRect((i*37%70)/10,(i*53%100)/10,.03,.03)}
+  for(const b of st.blocks){const y=b.r-0.5+0.05;const t=tOf(b);x.fillStyle=plasma(t);rr(b.c+.05,y,.9,.9,.18);x.fill();
+    x.fillStyle=t<.55?'#f4f0ff':'#120b2e';x.font='800 0.42px "Baloo 2",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(b.hp,b.c+.5,y+.5)}
+  for(const g of st.gems){const cx=g.c+.5,cy=g.r;x.strokeStyle='#5ef2c2';x.lineWidth=.05;x.beginPath();x.arc(cx,cy,.22,0,7);x.stroke();x.fillStyle='#5ef2c2';x.beginPath();x.arc(cx,cy,.1,0,7);x.fill()}
+  x.fillStyle='#ffffff18';x.fillRect(0,floorY()+R,COLS,.02);
+  if(st.phase==='aim'&&st.aim){const[a,b]=st.aim;x.strokeStyle='#ffcf4a99';x.setLineDash([.12,.14]);x.lineWidth=.05;x.beginPath();x.moveTo(st.launchX,floorY());x.lineTo(st.launchX+a*5,floorY()+b*5);x.stroke();x.setLineDash([])}
+  if(st.phase!=='run'||st.toFire>0){x.fillStyle='#ffcf4a';x.beginPath();x.arc(st.launchX,floorY(),R,0,7);x.fill();
+    x.fillStyle='#f4f0ff';x.font='600 0.32px "Baloo 2",sans-serif';x.textAlign='center';x.fillText('×'+(st.phase==='run'?st.toFire:st.balls),st.launchX,floorY()-.38)}
+  for(const p of st.flying){x.fillStyle='#ffcf4a';x.shadowColor='#ffcf4a';x.shadowBlur=8;x.beginPath();x.arc(p.x,p.y,R,0,7);x.fill();x.shadowBlur=0}
+  if(st.nextX!==null){x.fillStyle='#ffcf4a88';x.beginPath();x.arc(st.nextX,floorY(),R,0,7);x.fill()}
+}
+function rr(a,b,w,h,r){x.beginPath();x.roundRect?x.roundRect(a,b,w,h,r):x.rect(a,b,w,h)}
+function step(dt){
+  if(st.phase!=='run')return;
+  st.fireT-=dt;
+  while(st.toFire>0&&st.fireT<=0){st.flying.push({x:st.launchX,y:floorY(),vx:st.dir[0]*14,vy:st.dir[1]*14});st.toFire--;st.fireT+=.07}
+  const sub=4;
+  for(let k=0;k<sub;k++){const h=dt/sub;
+  for(const p of st.flying){
+    p.x+=p.vx*h;p.y+=p.vy*h;
+    if(p.x<R){p.x=R;p.vx=Math.abs(p.vx)}if(p.x>COLS-R){p.x=COLS-R;p.vx=-Math.abs(p.vx)}
+    if(p.y<R){p.y=R;p.vy=Math.abs(p.vy)}
+    for(const b of st.blocks){if(b.hp<=0)continue;const l=b.c+.05,t=b.r-.45,rgt=l+.9,bt=t+.9;
+      const nx=Math.max(l,Math.min(p.x,rgt)),ny=Math.max(t,Math.min(p.y,bt)),dx=p.x-nx,dy=p.y-ny;
+      if(dx*dx+dy*dy<R*R){if(Math.abs(dx)>Math.abs(dy)){p.vx=Math.sign(dx||-p.vx)*Math.abs(p.vx);p.x=nx+Math.sign(dx||-p.vx)*R}else{p.vy=Math.sign(dy||-p.vy)*Math.abs(p.vy);p.y=ny+Math.sign(dy||-p.vy)*R}b.hp--}}
+    for(const g of st.gems){if(!g.got&&(p.x-g.c-.5)**2+(p.y-g.r)**2<(R+.22)**2){g.got=1;st.gained++}}
+    if(p.vy>0&&p.y>=floorY()){p.done=1;if(st.nextX===null)st.nextX=Math.max(R,Math.min(COLS-R,p.x))}
+  }
+  st.flying=st.flying.filter(p=>!p.done);}
+  st.blocks=st.blocks.filter(b=>b.hp>0);st.gems=st.gems.filter(g=>!g.got);
+  if(st.toFire===0&&st.flying.length===0)endTurn();
+}
+function endTurn(){
+  st.balls+=st.gained;st.launchX=st.nextX??st.launchX;st.nextX=null;st.level++;$('lv').textContent=st.level;$('ff').style.display='none';st.speed=1;
+  addRow();st.gems=st.gems.filter(g=>g.r<ROWS);
+  if(st.blocks.some(b=>b.r>=ROWS)){st.phase='over';const sc=st.level-1;if(sc>best){best=sc;try{localStorage.setItem('cc-best',best)}catch(e){}$('best').textContent=best}
+    $('ovtxt').textContent='You reached level '+sc+'. Best: '+best;$('over').style.display='flex'}else st.phase='aim';
+}
+function dirFrom(e){const r=cv.getBoundingClientRect(),px=(e.clientX-r.left)/S,py=(e.clientY-r.top)/S;let dx=px-st.launchX,dy=py-floorY();
+  if(dy>-0.3)dy=-0.3;const m=Math.hypot(dx,dy);let a=[dx/m,dy/m];if(a[1]>-0.12){a=[Math.sign(a[0])*.993,-.12]}return a}
+let down=false;
+cv.addEventListener('pointerdown',e=>{if(st.phase!=='aim')return;down=true;st.aim=dirFrom(e)});
+addEventListener('pointermove',e=>{if(down)st.aim=dirFrom(e)});
+addEventListener('pointerup',()=>{if(!down)return;down=false;if(st.phase==='aim'&&st.aim){st.dir=st.aim;st.aim=null;st.toFire=st.balls;st.fireT=0;st.gained=0;st.phase='run';setTimeout(()=>{if(st.phase==='run')$('ff').style.display='block'},3000)}});
+$('ff').onclick=()=>{st.speed=st.speed>=3?1:3};
+$('again').onclick=reset;
+let last=performance.now();
+function loop(t){const dt=Math.min(.033,(t-last)/1000)*st.speed;last=t;let d=dt;while(d>0){const s=Math.min(d,.016);step(s);d-=s}draw();requestAnimationFrame(loop)}
+new ResizeObserver(size).observe($('wrap'));size();reset();requestAnimationFrame(loop);
+}
+</script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
+</body></html>
